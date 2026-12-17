@@ -1,0 +1,7 @@
+build/
+build-*/
+cmake-build-*/
+.cache/
+.DS_Store
+*.user
+compile_commands.json
