@@ -113,6 +113,52 @@ target_compile_definitions(vulkan_toy PRIVATE
 )
 target_link_libraries(vulkan_toy PRIVATE Vulkan::Vulkan glfw)
 
+# The macOS Vulkan loader is vulkan.framework with an install name of
+# @rpath/vulkan.framework/Versions/A/vulkan. LunarG's setup-env.sh exports
+# DYLD_LIBRARY_PATH only, which does not satisfy that @rpath, so dyld aborts
+# with "no LC_RPATHS found" unless the framework's parent directory is embedded
+# in the binary. Linux and Windows loaders do not need this.
+if(APPLE)
+    set(_vulkan_toy_vulkan_lib "")
+    if(Vulkan_LIBRARY)
+        set(_vulkan_toy_vulkan_lib "${Vulkan_LIBRARY}")
+    elseif(Vulkan_LIBRARIES)
+        list(GET Vulkan_LIBRARIES 0 _vulkan_toy_vulkan_lib)
+    endif()
+    if(NOT _vulkan_toy_vulkan_lib AND TARGET Vulkan::Vulkan)
+        get_target_property(_vulkan_toy_vulkan_lib Vulkan::Vulkan IMPORTED_LOCATION)
+    endif()
+
+    set(_vulkan_toy_rpath "")
+    if(_vulkan_toy_vulkan_lib)
+        set(_vulkan_toy_rpath "${_vulkan_toy_vulkan_lib}")
+        # @rpath/vulkan.framework/Versions/A/vulkan is resolved from the directory
+        # that contains the bundle, which is $VULKAN_SDK/lib. A plain libvulkan
+        # dylib uses that same parent directory. Do not use IS_DIRECTORY here:
+        # the extra strip must follow the path, not whether the folder exists yet.
+        if(_vulkan_toy_rpath MATCHES "\\.framework($|/)")
+            while(_vulkan_toy_rpath MATCHES "\\.framework($|/)")
+                get_filename_component(_vulkan_toy_rpath "${_vulkan_toy_rpath}" DIRECTORY)
+            endwhile()
+        else()
+            get_filename_component(_vulkan_toy_rpath "${_vulkan_toy_rpath}" DIRECTORY)
+        endif()
+    endif()
+    if(NOT _vulkan_toy_rpath AND DEFINED ENV{VULKAN_SDK})
+        cmake_path(SET _vulkan_toy_rpath NORMALIZE "$ENV{VULKAN_SDK}/lib")
+    endif()
+    if(NOT _vulkan_toy_rpath)
+        message(FATAL_ERROR
+            "Could not determine the Vulkan library directory to embed as an rpath.")
+    endif()
+
+    set_property(TARGET vulkan_toy APPEND PROPERTY BUILD_RPATH "${_vulkan_toy_rpath}")
+    set_property(TARGET vulkan_toy APPEND PROPERTY INSTALL_RPATH "${_vulkan_toy_rpath}")
+    message(STATUS "vulkan_toy Vulkan rpath: ${_vulkan_toy_rpath}")
+    unset(_vulkan_toy_vulkan_lib)
+    unset(_vulkan_toy_rpath)
+endif()
+
 if(MSVC)
     target_compile_options(vulkan_toy PRIVATE /W4 /permissive-)
 else()
